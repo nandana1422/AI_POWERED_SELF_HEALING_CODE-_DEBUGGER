@@ -1,0 +1,607 @@
+{% extends "base/base.html" %}
+
+{% block content %}
+
+<style>
+    /* The Moving Border Container */
+.btn-roto {
+    position: relative;
+    z-index: 1;
+    overflow: hidden; /* Clips the moving light */
+}
+
+/* The Moving Light Beam */
+.btn-roto::before {
+    content: '';
+    position: absolute;
+    z-index: -2;
+    left: -50%;
+    top: -50%;
+    width: 200%;
+    height: 200%;
+    background-color: transparent;
+    background-repeat: no-repeat;
+    background-size: 50% 50%, 50% 50%;
+    background-position: 0 0, 100% 0, 100% 100%, 0 100%;
+    /* Create a spinning light cone */
+    background-image: conic-gradient(transparent, #10b981, transparent 30%);
+    animation: rotate-border 4s linear infinite;
+}
+
+/* The "Mask" to keep the center solid */
+.btn-roto::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: 2px;
+    top: 2px;
+    width: calc(100% - 4px);
+    height: calc(100% - 4px);
+    background: inherit; /* Matches your dark/light mode bg */
+    border-radius: 6px;
+}
+
+@keyframes rotate-border {
+    100% { transform: rotate(1turn); }
+}
+
+/* Hover: Speed up the "Roto" motion */
+.group:hover::before {
+    animation-duration: 1.5s;
+    background-image: conic-gradient(transparent, #34d399, transparent 50%);
+}
+    </style>
+<div class="flex h-screen bg-gray-50 dark:bg-[#1a1d1f] overflow-hidden">
+    <!-- Main Content -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+        <!-- Editor Toolbar -->
+        <div class="bg-white dark:bg-[#242628] border-b border-gray-200 dark:border-gray-800 px-6 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-4">
+<button type="button"
+    class="btn-roto flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-[#1a1d1f] rounded-lg text-sm font-medium transition-all group">
+    
+    <span class="material-symbols-outlined text-emerald-500 text-lg group-hover:animate-pulse">
+        precision_manufacturing
+    </span>
+    
+    <span class="text-gray-700 dark:text-gray-300">Run Diagnostics</span>
+
+    <span class="material-symbols-outlined text-xs text-gray-400 group-hover:rotate-180 transition-transform duration-500">
+        keyboard_arrow_down
+    </span>
+</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" id="copy-btn"
+                    class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-primary transition-colors">
+                    <span class="material-symbols-outlined text-lg">content_copy</span>
+                    <span>Copy</span>
+                </button>
+                <button type="button" id="clear-btn"
+                    class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-red-500 transition-colors">
+                    <span class="material-symbols-outlined text-lg">delete</span>
+                    <span>Clear</span>
+                </button>
+                <div class="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-2"></div>
+                <button type="submit" form="debug-form" id="debug-btn"
+                    class="bg-primary hover:bg-primary/90 text-white px-6 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition-all shadow-lg shadow-primary/20 active:scale-95">
+                    <span class="material-symbols-outlined text-lg">bolt</span>
+                    <span>Debug Now</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Split Pane: Editor + AI Panel -->
+        <div class="flex-1 flex overflow-hidden bg-gray-50 dark:bg-[#1a1d1f]">
+            <!-- Code Editor Pane (Wrapped in Form) -->
+            <form id="debug-form" method="POST" action="{% url 'users:debugger_answer_view' %}"
+                class="flex-1 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-[#242628]">
+                {% csrf_token %}
+
+                <div class="flex-1 overflow-auto relative">
+                    <!-- Line Numbers -->
+                    <div id="line-numbers"
+                        class="absolute left-0 top-0 bottom-0 w-14 bg-gray-50 dark:bg-[#1a1d1f] border-r border-gray-200 dark:border-gray-800 select-none font-mono text-xs text-gray-400 dark:text-gray-600 text-right pr-4 pt-4 leading-6 z-10">
+                    </div>
+
+                    <!-- Code Editor Textarea -->
+                    <textarea id="code-editor" name="code"
+                        class="w-full h-full pl-20 pr-6 pt-4 pb-4 bg-transparent font-mono text-sm leading-6 resize-none outline-none text-gray-900 dark:text-gray-100 caret-primary"
+                        spellcheck="false"
+                        placeholder="# Paste your code here or start typing...&#10;# The AI will analyze your code for bugs and improvements"
+                        required>{{ code|default:'' }}</textarea>
+
+                    <!-- Hidden Language Field -->
+                    <input type="hidden" name="language" id="language-input" value="python">
+
+                    <!-- Syntax Highlighted Overlay -->
+                    <pre id="highlight-overlay"
+                        class="absolute top-0 left-0 w-full h-full pl-20 pr-6 pt-4 pb-4 pointer-events-none font-mono text-sm leading-6 overflow-auto"><code id="highlighted-code" class="language-python"></code></pre>
+                </div>
+
+                <!-- Status Bar -->
+                <div class="h-10 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-[#1a1d1f] flex items-center justify-between px-4 text-[10px] font-mono text-gray-600 dark:text-gray-400">
+                    <div class="flex items-center gap-4">
+                        <span class="flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-xs text-primary">check_circle</span>
+                            <span id="editor-status">Ready</span>
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-xs">sync</span>
+                            <span>Sync Active</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <span id="cursor-position">Ln 1, Col 1</span>
+                        <span>Spaces: 4</span>
+                        <span>UTF-8</span>
+                        <span id="char-count">0 chars</span>
+                    </div>
+                </div>
+            </form>
+
+            <!-- AI Analysis Pane -->
+            <div id="ai-pane"
+                class="w-full md:w-[420px] bg-white dark:bg-[#242628] flex flex-col items-center justify-center p-8 text-center overflow-y-auto">
+                {% if analysis %}
+                <!-- Analysis Results -->
+                <div class="w-full max-w-md space-y-4">
+                    <div class="text-center mb-6">
+                        <div class="size-16 bg-gradient-to-br from-green-100 to-green-50 dark:from-green-900/30 dark:to-green-900/10 rounded-2xl shadow-lg flex items-center justify-center border border-green-200 dark:border-green-800 mx-auto mb-4">
+                            <span class="material-symbols-outlined text-3xl text-green-600 dark:text-green-400">check_circle</span>
+                        </div>
+                        <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">Analysis Complete!</h3>
+                        <p class="text-sm text-gray-600 dark:text-gray-400">We found {{ analysis.bugs_found }} issue(s) in your code</p>
+                    </div>
+
+                    <!-- Stats Cards -->
+                    <div class="grid grid-cols-3 gap-3 mb-6">
+                        <div class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-center">
+                            <div class="text-2xl font-bold text-red-600 dark:text-red-400">{{ analysis.bugs_found }}</div>
+                            <div class="text-[10px] text-red-600 dark:text-red-400 font-medium">Bugs</div>
+                        </div>
+                        <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-center">
+                            <div class="text-2xl font-bold text-amber-600 dark:text-amber-400">{{ analysis.security_issues }}</div>
+                            <div class="text-[10px] text-amber-600 dark:text-amber-400 font-medium">Security</div>
+                        </div>
+                        <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 text-center">
+                            <div class="text-2xl font-bold text-blue-600 dark:text-blue-400">{{ analysis.performance_issues }}</div>
+                            <div class="text-[10px] text-blue-600 dark:text-blue-400 font-medium">Performance</div>
+                        </div>
+                    </div>
+
+                    <!-- Issues List -->
+                    {% if analysis.issues %}
+                    <div class="space-y-3">
+                        <h4 class="text-sm font-bold text-gray-900 dark:text-white text-left">Issues Found:</h4>
+                        {% for issue in analysis.issues %}
+                        <div class="bg-gradient-to-br from-red-50 to-red-50/50 dark:from-red-900/20 dark:to-red-900/10 p-4 rounded-xl border border-red-200 dark:border-red-800 text-left">
+                            <div class="flex items-start gap-3 mb-2">
+                                <span class="material-symbols-outlined text-red-600 dark:text-red-400 text-xl">error</span>
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-2 mb-1">
+                                        <span class="text-xs font-bold text-red-600 dark:text-red-400">Line {{ issue.line }}</span>
+                                        <span class="text-[10px] px-2 py-0.5 bg-red-200 dark:bg-red-900/40 text-red-800 dark:text-red-300 rounded-full">{{ issue.severity }}</span>
+                                    </div>
+                                    <p class="text-sm font-semibold text-gray-900 dark:text-white mb-1">{{ issue.message }}</p>
+                                    <p class="text-xs text-gray-600 dark:text-gray-400">💡 {{ issue.suggestion }}</p>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <!-- Suggestions -->
+                    {% if analysis.suggestions %}
+                    <div class="space-y-3">
+                        <h4 class="text-sm font-bold text-gray-900 dark:text-white text-left">Suggestions:</h4>
+                        {% for suggestion in analysis.suggestions %}
+                        <div class="bg-gradient-to-br from-blue-50 to-blue-50/50 dark:from-blue-900/20 dark:to-blue-900/10 p-3 rounded-lg border border-blue-200 dark:border-blue-800 text-left flex items-start gap-2">
+                            <span class="material-symbols-outlined text-blue-600 dark:text-blue-400 text-lg flex-shrink-0">lightbulb</span>
+                            <p class="text-xs text-gray-700 dark:text-gray-300">{{ suggestion }}</p>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <!-- Feedback Buttons -->
+                    <div class="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-3">
+                        <p class="text-sm font-bold text-gray-900 dark:text-white">Was this helpful?</p>
+                        
+                        <!-- Hidden form for feedback -->
+                        <form id="feedback-form" method="POST" action="{% url 'users:debugger_feedback' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="code" value="{{ analysis.code }}">
+                            <input type="hidden" name="language" value="{{ analysis.language }}">
+                            <input type="hidden" name="analysis_summary" value="Bugs: {{ analysis.bugs_found }}, Security: {{ analysis.security_issues }}, Performance: {{ analysis.performance_issues }}">
+                            <input type="hidden" name="feedback" id="feedback-value">
+                        </form>
+
+                        <div class="flex gap-2">
+                            <button type="button" onclick="submitFeedback('good')"
+                                class="flex-1 bg-green-500 hover:bg-green-600 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2">
+                                <span class="material-symbols-outlined">thumb_up</span>
+                                Good
+                            </button>
+                            <button type="button" onclick="submitFeedback('bad')"
+                                class="flex-1 bg-red-500 hover:bg-red-600 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2">
+                                <span class="material-symbols-outlined">thumb_down</span>
+                                Need Help
+                            </button>
+                        </div>
+                        
+<!-- Feedback Section -->
+<div class="mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
+    <p class="text-sm font-bold text-gray-900 dark:text-white mb-4 text-center">
+        Was this analysis helpful?
+    </p>
+    
+    <form method="POST" action="{% url 'users:debugger_feedback' %}">
+        {% csrf_token %}
+        <input type="hidden" name="code" value="{{ analysis.code }}">
+        <input type="hidden" name="language" value="{{ analysis.language }}">
+        <input type="hidden" name="bugs" value="{{ analysis.bugs_found }}">
+        <input type="hidden" name="security" value="{{ analysis.security_issues }}">
+        <input type="hidden" name="performance" value="{{ analysis.performance_issues }}">
+        
+        <div class="flex gap-3 mb-3">
+            <button type="submit" name="feedback" value="good"
+                class="flex-1 bg-green-500 hover:bg-green-600 text-white px-4 py-3 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined">thumb_up</span>
+                Yes, Helpful!
+            </button>
+            
+            <button type="submit" name="feedback" value="bad"
+                class="flex-1 bg-red-500 hover:bg-red-600 text-white px-4 py-3 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined">thumb_down</span>
+                No, Need Help
+            </button>
+        </div>
+        
+        <p class="text-xs text-center text-gray-500 dark:text-gray-400">
+            Click "Need Help" to chat with AI assistant
+        </p>
+    </form>
+    
+    <button type="button" onclick="window.location.reload()"
+        class="w-full mt-4 bg-primary hover:bg-primary/90 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-all">
+        Analyze New Code
+    </button>
+</div>
+                    </div>
+                </div>
+                {% else %}
+                <!-- Default State: Awaiting Code -->
+                <div class="mb-6 relative">
+                    <div class="absolute inset-0 bg-primary/10 rounded-full scale-150 animate-ping opacity-20"></div>
+                    <div class="size-20 bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/20 dark:to-primary/10 rounded-2xl shadow-lg flex items-center justify-center border border-primary/20 relative z-10">
+                        <span class="material-symbols-outlined text-4xl text-primary">psychology</span>
+                    </div>
+                </div>
+                <h3 class="text-xl font-bold mb-2 text-gray-900 dark:text-white">Awaiting Code...</h3>
+                <p class="text-gray-600 dark:text-gray-400 text-sm leading-relaxed max-w-xs mb-8">
+                    Paste your code snippet or upload a file to begin the AI-powered deep analysis. We'll identify bugs,
+                    security vulnerabilities, and performance bottlenecks.
+                </p>
+                <div class="w-full space-y-3">
+                    <div class="bg-gradient-to-br from-amber-50 to-amber-50/50 dark:from-amber-900/20 dark:to-amber-900/10 p-4 rounded-xl border border-amber-200 dark:border-amber-800 flex items-start gap-4 text-left">
+                        <div class="bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 p-2.5 rounded-lg flex-shrink-0">
+                            <span class="material-symbols-outlined text-xl">lightbulb</span>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold text-gray-900 dark:text-white mb-1">Smart Fixes</p>
+                            <p class="text-xs text-gray-600 dark:text-gray-400">Get one-click solutions for syntax errors.</p>
+                        </div>
+                    </div>
+                    <div class="bg-gradient-to-br from-blue-50 to-blue-50/50 dark:from-blue-900/20 dark:to-blue-900/10 p-4 rounded-xl border border-blue-200 dark:border-blue-800 flex items-start gap-4 text-left">
+                        <div class="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 p-2.5 rounded-lg flex-shrink-0">
+                            <span class="material-symbols-outlined text-xl">security</span>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold text-gray-900 dark:text-white mb-1">Security Scan</p>
+                            <p class="text-xs text-gray-600 dark:text-gray-400">Identify potential leaks and vulnerabilities.</p>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    /* Editor Styles */
+    #code-editor {
+        color: transparent;
+        background: transparent;
+        caret-color: #356769;
+    }
+
+    #code-editor::selection {
+        background-color: rgba(53, 103, 105, 0.3);
+    }
+
+    #highlight-overlay {
+        white-space: pre-wrap;
+        word-wrap: break-word;
+    }
+
+    /* Syntax Highlighting Colors (Light Mode) */
+    .syntax-keyword {
+        color: #d73a49;
+        font-weight: 600;
+    }
+
+    .syntax-string {
+        color: #032f62;
+    }
+
+    .syntax-number {
+        color: #005cc5;
+    }
+
+    .syntax-comment {
+        color: #6a737d;
+        font-style: italic;
+    }
+
+    .syntax-function {
+        color: #6f42c1;
+        font-weight: 500;
+    }
+
+    .syntax-class {
+        color: #22863a;
+        font-weight: 600;
+    }
+
+    .syntax-builtin {
+        color: #005cc5;
+    }
+
+    .syntax-operator {
+        color: #d73a49;
+    }
+
+    /* Syntax Highlighting Colors (Dark Mode) */
+    .dark .syntax-keyword {
+        color: #ff7b72;
+    }
+
+    .dark .syntax-string {
+        color: #a5d6ff;
+    }
+
+    .dark .syntax-number {
+        color: #79c0ff;
+    }
+
+    .dark .syntax-comment {
+        color: #8b949e;
+    }
+
+    .dark .syntax-function {
+        color: #d2a8ff;
+    }
+
+    .dark .syntax-class {
+        color: #7ee787;
+    }
+
+    .dark .syntax-builtin {
+        color: #79c0ff;
+    }
+
+    .dark .syntax-operator {
+        color: #ff7b72;
+    }
+
+    /* Custom Scrollbar */
+    #code-editor::-webkit-scrollbar,
+    #highlight-overlay::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+
+    #code-editor::-webkit-scrollbar-track,
+    #highlight-overlay::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    #code-editor::-webkit-scrollbar-thumb,
+    #highlight-overlay::-webkit-scrollbar-thumb {
+        background: rgba(53, 103, 105, 0.2);
+        border-radius: 5px;
+    }
+
+    #code-editor::-webkit-scrollbar-thumb:hover,
+    #highlight-overlay::-webkit-scrollbar-thumb:hover {
+        background: rgba(53, 103, 105, 0.4);
+    }
+</style>
+
+<script>
+    // Editor functionality
+    const editor = document.getElementById('code-editor');
+    const highlightOverlay = document.getElementById('highlight-overlay');
+    const highlightedCode = document.getElementById('highlighted-code');
+    const lineNumbers = document.getElementById('line-numbers');
+    const cursorPosition = document.getElementById('cursor-position');
+    const charCount = document.getElementById('char-count');
+    const editorStatus = document.getElementById('editor-status');
+    const copyBtn = document.getElementById('copy-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    const debugBtn = document.getElementById('debug-btn');
+    const debugForm = document.getElementById('debug-form');
+
+    // Feedback submission
+    function submitFeedback(feedbackType) {
+        document.getElementById('feedback-value').value = feedbackType;
+        document.getElementById('feedback-form').submit();
+    }
+
+    // Python/JavaScript syntax highlighting
+    function highlightCode(code) {
+        // Escape HTML
+        let highlighted = code
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        // Keywords
+        const keywords = /\b(import|from|def|class|if|elif|else|for|while|return|try|except|finally|with|as|pass|break|continue|and|or|not|in|is|None|True|False|lambda|yield|raise|assert|del|global|nonlocal|async|await|const|let|var|function)\b/g;
+
+        // Strings
+        const strings = /(["'`])(?:(?=(\\?))\2.)*?\1/g;
+
+        // Comments
+        const comments = /(\/\/.*|#.*)/g;
+
+        // Functions
+        const functions = /\b([a-zA-Z_][a-zA-Z0-9_]*)\s*(?=\()/g;
+
+        // Numbers
+        const numbers = /\b(\d+\.?\d*|\.\d+)\b/g;
+
+        // Built-ins
+        const builtins = /\b(print|len|range|str|int|float|list|dict|set|tuple|open|input|type|isinstance|console|document|window|navigator|setTimeout|setInterval|addEventListener)\b/g;
+
+        highlighted = highlighted
+            .replace(strings, '<span class="syntax-string">$&</span>')
+            .replace(comments, '<span class="syntax-comment">$&</span>')
+            .replace(keywords, '<span class="syntax-keyword">$&</span>')
+            .replace(builtins, '<span class="syntax-builtin">$&</span>')
+            .replace(functions, '<span class="syntax-function">$1</span>')
+            .replace(numbers, '<span class="syntax-number">$&</span>');
+
+        return highlighted;
+    }
+
+    // Update line numbers
+    function updateLineNumbers() {
+        const lines = editor.value.split('\n').length;
+        lineNumbers.innerHTML = '';
+        for (let i = 1; i <= lines; i++) {
+            const lineDiv = document.createElement('div');
+            lineDiv.textContent = i;
+            lineDiv.className = 'leading-6';
+            lineNumbers.appendChild(lineDiv);
+        }
+    }
+
+    // Update syntax highlighting
+    function updateHighlighting() {
+        const code = editor.value;
+        highlightedCode.innerHTML = highlightCode(code);
+        updateLineNumbers();
+        charCount.textContent = `${code.length} chars`;
+
+        if (code.trim().length > 0) {
+            editorStatus.textContent = 'Code loaded';
+        } else {
+            editorStatus.textContent = 'Ready';
+        }
+    }
+
+    // Update cursor position
+    function updateCursorPosition() {
+        const text = editor.value.substring(0, editor.selectionStart);
+        const lines = text.split('\n');
+        const line = lines.length;
+        const col = lines[lines.length - 1].length + 1;
+        cursorPosition.textContent = `Ln ${line}, Col ${col}`;
+    }
+
+    // Sync scroll
+    function syncScroll() {
+        highlightOverlay.scrollTop = editor.scrollTop;
+        highlightOverlay.scrollLeft = editor.scrollLeft;
+        lineNumbers.scrollTop = editor.scrollTop;
+    }
+
+    // Tab key support
+    editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+
+            // Insert 4 spaces
+            editor.value = editor.value.substring(0, start) + '    ' + editor.value.substring(end);
+            editor.selectionStart = editor.selectionEnd = start + 4;
+            updateHighlighting();
+        }
+    });
+
+    // Event listeners
+    editor.addEventListener('input', updateHighlighting);
+    editor.addEventListener('scroll', syncScroll);
+    editor.addEventListener('click', updateCursorPosition);
+    editor.addEventListener('keyup', updateCursorPosition);
+
+    // Paste event listener to clean up syntax highlighting artifacts
+    editor.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        // Clean up syntax highlighting artifacts (strip all HTML tags basically, but specific focus on syntax items)
+        const cleanText = text.replace(/(<span [^>]*>|class="syntax-[^"]+">|<\/span>)/g, '');
+
+        // Insert text at cursor position
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.substring(0, start) + cleanText + editor.value.substring(end);
+
+        // Move cursor to end of inserted text
+        editor.selectionStart = editor.selectionEnd = start + cleanText.length;
+
+        updateHighlighting();
+    });
+
+    // Copy button
+    copyBtn.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(editor.value);
+            const btnText = copyBtn.querySelector('span:last-child');
+            const originalText = btnText.textContent;
+            btnText.textContent = 'Copied!';
+            copyBtn.classList.add('text-green-500');
+            setTimeout(() => {
+                btnText.textContent = originalText;
+                copyBtn.classList.remove('text-green-500');
+            }, 2000);
+        } catch (err) {
+            console.error('Failed to copy:', err);
+        }
+    });
+
+    // Clear button
+    clearBtn.addEventListener('click', () => {
+        if (confirm('Are you sure you want to clear the editor?')) {
+            editor.value = '';
+            updateHighlighting();
+            updateCursorPosition();
+        }
+    });
+
+    // Form submission handling
+    debugForm.addEventListener('submit', (e) => {
+        const code = editor.value.trim();
+        if (!code) {
+            e.preventDefault();
+            alert('Please enter some code first!');
+            return;
+        }
+
+        // Show loading state
+        debugBtn.innerHTML = '<span class="material-symbols-outlined text-lg animate-spin">progress_activity</span> <span>Analyzing...</span>';
+        debugBtn.disabled = true;
+    });
+
+    // Initialize
+    updateHighlighting();
+    updateCursorPosition();
+    syncScroll();
+</script>
+{% endblock %}
